@@ -18,6 +18,29 @@ func _run() -> void:
 	await process_frame
 	var input := _find_first(scene, "LineEdit") as LineEdit
 	var battle: BattleScript = scene.battle
+	_check(scene.pet_mode, "Game should start in desktop pet mode")
+	_check(scene.pet_ui.visible, "Desktop pet should be visible")
+	_check(not scene.game_margin.visible, "Full battle UI should be hidden in pet mode")
+	_check(root.size == scene.PET_SIZE, "Pet window should use the compact viewport")
+	_check(DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS), "Pet window should not take keyboard focus")
+	_check(DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_BORDERLESS), "Pet window should be borderless")
+	_check(DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_ALWAYS_ON_TOP), "Pet window should stay on top")
+	var pet_enemy_hp: int = battle.enemy_hp
+	battle.tick(2.1)
+	await process_frame
+	_check(battle.enemy_hp < pet_enemy_hp, "Auto battle should continue in desktop pet mode")
+	var pet_image := root.get_texture().get_image()
+	var pet_path := ProjectSettings.globalize_path("user://ui_pet.png")
+	_check(pet_image.save_png(pet_path) == OK, "Desktop pet screenshot should save")
+	scene.pet_ui.expand_requested.emit()
+	await process_frame
+	await process_frame
+	_check(not scene.pet_mode, "Pet double-click action should expand the game")
+	_check(scene.game_margin.visible, "Expanded game should show the battle UI")
+	_check(root.size == scene.GAME_SIZE, "Expanded window should use the game viewport")
+	_check(not DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS), "Expanded game should accept keyboard focus")
+	_check(not DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_BORDERLESS), "Expanded game should restore window borders")
+	_check(not DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_ALWAYS_ON_TOP), "Expanded game should stop floating above other apps")
 	_check(input != null, "Typing input should exist")
 	_check(input.has_focus(), "Typing input should receive focus")
 	_check(scene.target_label.text == battle.current_word, "Target label should match the current word")
@@ -59,7 +82,16 @@ func _run() -> void:
 	_check(battle.monster_index == 1, "Next button should start the second monster")
 	_check(not scene.victory_panel.visible, "Next battle should hide the victory panel")
 	_check(input.has_focus(), "Next battle should restore typing focus")
+	scene.enter_pet_mode()
+	await process_frame
+	await process_frame
+	_check(scene.pet_mode, "Return button should restore desktop pet mode")
+	_check(not scene.game_margin.visible, "Pet mode should hide the battle UI again")
+	_check(root.size == scene.PET_SIZE, "Returning to pet mode should restore the compact viewport")
+	_check(not input.has_focus(), "Pet mode should release typing focus")
+	_check(DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS), "Returned pet window should stop taking focus")
 	print("UI smoke tests: %d checks, %d failures" % [checks, failures])
+	print("Pet screenshot: %s" % pet_path)
 	print("Screenshot: %s" % screenshot_path)
 	print("Victory screenshot: %s" % victory_path)
 	scene.queue_free()

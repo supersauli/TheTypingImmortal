@@ -2,6 +2,10 @@ extends Control
 
 const BattleScript = preload("res://battle.gd")
 const ArenaScript = preload("res://arena.gd")
+const PetScript = preload("res://pet.gd")
+
+const PET_SIZE := Vector2i(200, 220)
+const GAME_SIZE := Vector2i(1280, 720)
 
 const TEXT_COLOR := Color("#eaf2ff")
 const MUTED_COLOR := Color("#8e9bb3")
@@ -15,6 +19,11 @@ const MONSTER_COLORS: Array[Color] = [Color("#8bd6b3"), Color("#75c896"), Color(
 
 var battle: BattleScript = BattleScript.new()
 var arena: ArenaScript = ArenaScript.new()
+var pet_ui: PetScript
+var game_background: ColorRect
+var game_margin: MarginContainer
+var pet_mode := true
+var pet_position := Vector2i(-1, -1)
 var input: LineEdit
 var target_label: Label
 var typed_label: Label
@@ -37,11 +46,20 @@ var syncing_input := false
 
 
 func _ready() -> void:
+	get_tree().auto_accept_quit = false
 	_setup_theme()
 	_build_ui()
 	_connect_battle()
 	start_battle(0)
-	input.grab_focus()
+	enter_pet_mode()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		if pet_mode:
+			get_tree().quit()
+		else:
+			enter_pet_mode()
 
 
 func _process(_delta: float) -> void:
@@ -49,8 +67,11 @@ func _process(_delta: float) -> void:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F2:
-		start_battle(battle.monster_index)
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_F1 and not pet_mode:
+			enter_pet_mode()
+		elif event.keycode == KEY_F2:
+			start_battle(battle.monster_index)
 
 
 func start_battle(index: int) -> void:
@@ -58,6 +79,61 @@ func start_battle(index: int) -> void:
 	input.clear()
 	syncing_input = false
 	battle.start_battle(index)
+
+
+func enter_pet_mode() -> void:
+	if not pet_mode:
+		pet_position = DisplayServer.window_get_position()
+	pet_mode = true
+	input.release_focus()
+	game_background.hide()
+	game_margin.hide()
+	victory_panel.hide()
+	pet_ui.show()
+	get_window().content_scale_size = PET_SIZE
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, true)
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_ALWAYS_ON_TOP, true)
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS, true)
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_RESIZE_DISABLED, true)
+	DisplayServer.window_set_size(PET_SIZE)
+	if pet_position.x < 0 or pet_position.y < 0:
+		var screen := DisplayServer.get_primary_screen()
+		pet_position = DisplayServer.screen_get_position(screen) + DisplayServer.screen_get_size(screen) - PET_SIZE - Vector2i(36, 72)
+	DisplayServer.window_set_position(pet_position)
+	DisplayServer.window_set_mouse_passthrough(PackedVector2Array([
+		Vector2.ZERO,
+		Vector2(PET_SIZE.x, 0),
+		Vector2(PET_SIZE),
+		Vector2(0, PET_SIZE.y)
+	]))
+	_refresh_pet_status()
+
+
+func expand_game() -> void:
+	if not pet_mode:
+		return
+	pet_position = DisplayServer.window_get_position()
+	pet_mode = false
+	pet_ui.hide()
+	game_background.show()
+	game_margin.show()
+	get_window().content_scale_size = GAME_SIZE
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_ALWAYS_ON_TOP, false)
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS, false)
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_RESIZE_DISABLED, false)
+	DisplayServer.window_set_size(GAME_SIZE)
+	var screen := DisplayServer.window_get_current_screen()
+	var screen_position := DisplayServer.screen_get_position(screen)
+	var screen_size := DisplayServer.screen_get_size(screen)
+	DisplayServer.window_set_position(screen_position + (screen_size - GAME_SIZE) / 2)
+	DisplayServer.window_set_mouse_passthrough([])
+	input.grab_focus()
+
+
+func _refresh_pet_status() -> void:
+	var ratio := float(battle.enemy_hp) / maxf(1.0, battle.enemy_max_hp)
+	pet_ui.set_status(battle.player_hp, battle.player_max_hp, battle.mana, battle.mana_max, battle.enemy_name, ratio)
 
 
 func _setup_theme() -> void:
@@ -70,15 +146,20 @@ func _setup_theme() -> void:
 
 
 func _build_ui() -> void:
-	var margin := MarginContainer.new()
-	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 24)
-	margin.add_theme_constant_override("margin_right", 24)
-	margin.add_theme_constant_override("margin_top", 20)
-	margin.add_theme_constant_override("margin_bottom", 20)
-	add_child(margin)
+	game_background = ColorRect.new()
+	game_background.color = Color("#0b111c")
+	game_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	game_background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(game_background)
+	game_margin = MarginContainer.new()
+	game_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	game_margin.add_theme_constant_override("margin_left", 24)
+	game_margin.add_theme_constant_override("margin_right", 24)
+	game_margin.add_theme_constant_override("margin_top", 20)
+	game_margin.add_theme_constant_override("margin_bottom", 20)
+	add_child(game_margin)
 	var root := _vbox(14)
-	margin.add_child(root)
+	game_margin.add_child(root)
 	root.add_child(_build_header())
 	var body := _hbox(16)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -87,6 +168,11 @@ func _build_ui() -> void:
 	body.add_child(_build_battle_panel())
 	body.add_child(_build_status_panel())
 	root.add_child(_build_typing_panel())
+	pet_ui = PetScript.new()
+	pet_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pet_ui.expand_requested.connect(expand_game)
+	pet_ui.quit_requested.connect(func() -> void: get_tree().quit())
+	add_child(pet_ui)
 	_build_victory_panel()
 
 
@@ -105,6 +191,12 @@ func _build_header() -> HBoxContainer:
 	header_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	header_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(header_status)
+	var return_button := Button.new()
+	return_button.text = "返回桌宠"
+	return_button.custom_minimum_size = Vector2(96, 36)
+	_style_button(return_button, Color("#213149"), JADE)
+	return_button.pressed.connect(enter_pet_mode)
+	header.add_child(return_button)
 	return header
 
 
@@ -298,8 +390,10 @@ func _on_battle_started(index: int) -> void:
 	arena.set_monster(index, MONSTER_COLORS[index])
 	words_label.text = "完成单词：0"
 	damage_label.text = "累计伤害：0"
+	_refresh_pet_status()
 	_on_word_changed(battle.get_target(), "", battle.get_mode_name())
-	input.grab_focus()
+	if not pet_mode:
+		input.grab_focus()
 
 
 func _on_word_changed(target: String, typed: String, mode_name: String) -> void:
@@ -313,16 +407,19 @@ func _on_word_changed(target: String, typed: String, mode_name: String) -> void:
 func _on_player_hp_changed(current: int, maximum: int) -> void:
 	player_hp_bar.max_value = maximum
 	player_hp_bar.value = current
+	_refresh_pet_status()
 
 
 func _on_enemy_hp_changed(current: int, maximum: int) -> void:
 	enemy_hp_bar.max_value = maximum
 	enemy_hp_bar.value = current
+	_refresh_pet_status()
 
 
 func _on_mana_changed(current: int, maximum: int) -> void:
 	mana_bar.max_value = maximum
 	mana_bar.value = current
+	_refresh_pet_status()
 
 
 func _on_combo_changed(current: int, maximum: int) -> void:
@@ -364,8 +461,9 @@ func _on_battle_ended(won: bool) -> void:
 		victory_title.modulate = RED
 		victory_summary.text = "你已被击败，但不会掉落等级或装备。\n完成 %d 个单词，造成 %d 点伤害" % [battle.total_words, battle.total_damage]
 	next_button.text = "挑战下一只妖兽" if battle.monster_index < battle.monsters.size() - 1 else "再次挑战山狼妖"
-	victory_panel.visible = true
-	next_button.grab_focus()
+	victory_panel.visible = not pet_mode
+	if not pet_mode:
+		next_button.grab_focus()
 
 
 func _on_next_pressed() -> void:
